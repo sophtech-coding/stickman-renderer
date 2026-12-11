@@ -1,0 +1,54 @@
+name: Render video
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Path of the job file (example: jobs/16.json)"
+        required: true
+        default: "jobs/example.json"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: render
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Install Python packages and Chromium
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Download the subtitle font
+        run: |
+          mkdir -p fonts
+          curl -fL -o fonts/RacingSansOne-Regular.ttf "https://github.com/google/fonts/raw/main/ofl/racingsansone/RacingSansOne-Regular.ttf"
+
+      - name: Render the video
+        run: python render.py "${{ github.event.inputs.job }}" out/video.mp4
+
+      - name: Publish the video as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB: ${{ github.event.inputs.job }}
+        run: |
+          name="$(basename "$JOB" .json)"
+          tag="video-$name"
+          gh release delete "$tag" --yes --cleanup-tag || true
+          gh release create "$tag" out/video.mp4 --title "$tag" --notes "Rendered from $JOB"
+          echo "Video URL: https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/video.mp4" >> "$GITHUB_STEP_SUMMARY"
