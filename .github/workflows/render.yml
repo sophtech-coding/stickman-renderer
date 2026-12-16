@@ -26,21 +26,24 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install ffmpeg and fonts
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-montserrat
 
       - name: Install Python packages and Chromium
         run: |
-          pip install -r requirements.txt
+          pip install -r requirements.txt Pillow
           python -m playwright install --with-deps chromium
 
-      - name: Download the subtitle font
-        run: |
-          mkdir -p fonts
-          curl -fL -o fonts/RacingSansOne-Regular.ttf "https://github.com/google/fonts/raw/main/ofl/racingsansone/RacingSansOne-Regular.ttf"
-
-      - name: Render the video
+      - name: Render the video (quality check first)
         run: python render.py "${{ github.event.inputs.job }}" out/video.mp4
+
+      - name: Keep the preview sheet
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview
+          path: out/preview.png
+          if-no-files-found: ignore
 
       - name: Publish the video as a release
         env:
@@ -50,5 +53,5 @@ jobs:
           name="$(basename "$JOB" .json)"
           tag="video-$name"
           gh release delete "$tag" --yes --cleanup-tag || true
-          gh release create "$tag" out/video.mp4 --title "$tag" --notes "Rendered from $JOB"
+          gh release create "$tag" out/video.mp4 out/preview.png --title "$tag" --notes "Rendered from $JOB"
           echo "Video URL: https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/video.mp4" >> "$GITHUB_STEP_SUMMARY"
